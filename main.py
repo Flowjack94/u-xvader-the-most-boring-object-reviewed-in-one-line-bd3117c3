@@ -1,57 +1,90 @@
-"""The Most Boring Object, Reviewed in One Line — entry for make.fun.
+"""Review of the most boring object in one line — make.fun entry.
 
-The program assembles the review from named fragments, guards it
-against the competition gate (1-200 chars, single line, no control
-characters), and writes it to $MAKEFUN_OUTPUT_DIR/entry.txt only.
+The plug review is kept as labelled sections, stitched together in a
+fixed order, checked rule by rule against the bounty gate, and written
+to the grader's output directory only. Nothing is ever written into
+the repository itself.
 """
 
 import os
+import sys
 
-ENTRY_PARTS = (
-    "The beige wall plug: 47 years of service, zero complaints, ",
-    "and ticket #4821 is the most exciting thing that ever happened to it.",
-)
+SECTIONS = {
+    "subject": "The beige wall plug: ",
+    "record": "47 years of service, zero complaints, ",
+    "twist": "and ticket #4821 is the most exciting thing "
+             "that ever happened to it.",
+}
 
-MIN_LEN = 1
-MAX_LEN = 200
+ORDER = ("subject", "record", "twist")
+
+LOWER = 1
+UPPER = 200
+FORBIDDEN = ("\u200b", "\ufeff", "\u00ad")
 
 
-def build_line():
-    """Assemble the review from its named parts."""
-    return "".join(ENTRY_PARTS)
+def section_text(name):
+    """Return the text of one labelled section."""
+    return SECTIONS[name]
 
 
-def guard_line(line):
-    """Check the line against the gate before publishing."""
-    if not (MIN_LEN <= len(line) <= MAX_LEN):
-        raise ValueError(f"line is {len(line)} chars, gate is {MIN_LEN}-{MAX_LEN}")
-    if line != line.strip() or "\n" in line or "\r" in line:
-        raise ValueError("line must be a single line with no edge whitespace")
-    if any(ord(ch) < 32 for ch in line):
-        raise ValueError("line must not contain control characters")
-    if any(ch in line for ch in ("\u200b", "\ufeff", "\u00ad")):
-        raise ValueError("line must not contain invisible characters")
+def assemble_review():
+    """Join the labelled sections in order into the one-line review."""
+    return "".join(section_text(name) for name in ORDER)
+
+
+def _check_length(line, problems):
+    """Collect a problem when the line is outside the 1-200 gate."""
+    if not (LOWER <= len(line) <= UPPER):
+        problems.append(f"length {len(line)} outside gate {LOWER}-{UPPER}")
+
+
+def _check_single_line(line, problems):
+    """Collect problems when the line is not one clean line."""
+    if "\n" in line or "\r" in line:
+        problems.append("line contains a newline")
+    if line != line.strip():
+        problems.append("line has leading or trailing whitespace")
+
+
+def _check_visible(line, problems):
+    """Collect problems when the line hides control or invisible chars."""
+    if any(ord(ch) < 32 or ord(ch) == 127 for ch in line):
+        problems.append("line contains a control character")
+    if any(ch in line for ch in FORBIDDEN):
+        problems.append("line contains an invisible character")
+
+
+def check(line):
+    """Run every gate rule and report all problems at once."""
+    problems = []
+    _check_length(line, problems)
+    _check_single_line(line, problems)
+    _check_visible(line, problems)
+    if problems:
+        raise ValueError("gate failed: " + "; ".join(problems))
     return line
 
 
-def publish(line):
+def deliver(line):
     """Write the line to the grader's output directory only."""
     out_dir = os.environ.get("MAKEFUN_OUTPUT_DIR", "/output")
     os.makedirs(out_dir, exist_ok=True)
     path = os.path.join(out_dir, "entry.txt")
-    with open(path, "w", encoding="utf-8") as f:
-        f.write(line)
+    with open(path, "wb") as f:
+        f.write(line.encode("utf-8"))
     with open(path, "rb") as f:
-        written = f.read().decode("utf-8")
-    if written != line:
+        written = f.read()
+    if written != line.encode("utf-8"):
         raise ValueError("read-back mismatch: entry.txt differs from the line")
     return path
 
 
-def main():
-    line = guard_line(build_line())
-    publish(line)
+def run():
+    line = check(assemble_review())
+    deliver(line)
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(run())
